@@ -29,12 +29,12 @@
 # LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 # OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-# CPPWG configuration for template_project Python bindings.
+# CPPWG configuration for lbm_electrophysiology Python bindings.
 # See https://chaste.github.io/cppwg/ for documentation, and the Chaste tree's
 # pychaste/dynamic/config.yaml for a large worked example. Add classes here as
 # you add them to your project.
 
-name: template_project
+name: lbm_electrophysiology
 
 smart_ptr_type: boost::shared_ptr
 pointer_call_policy: reference
@@ -82,4 +82,4 @@ modules:
     source_locations:
       - src/
     classes:
-      - name: Hello
+      - name: Hello_lbm_electrophysiology
