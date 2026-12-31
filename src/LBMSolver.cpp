@@ -43,19 +43,23 @@ LBMSolver::LBMSolver()
 {
 }
 
-
-void LBMSolver::Solve(int Nx, int Ny, int steps, double D, double k,
-                            const std::vector<double>& phi0)
+/**
+ * D is in cm^2/sec. The one used in lattice units is determined by the choice of tau_target
+ * 
+ */
+void LBMSolver::Solve(double width, double height, double dx, int steps, double D, double k,
+                            const std::vector<double>& u0, double tau_target)
 {
     // reaction_diffusion_lbm.cpp
     // Simple D2Q5 Lattice Boltzmann solver for a reaction-diffusion PDE
-    //   d(phi)/dt = D * laplacian(phi) + k * phi * (1 - phi)   (Fisher-KPP)
+    //   d(u)/dt = D * laplacian(u) + k * u * (1 - u)   (Fisher-KPP)
     // with no-flux (Neumann) boundary conditions.
     //
     // Build: g++ -O3 -o rd_lbm reaction_diffusion_lbm.cpp
-    // Run:   ./rd_lbm   (writes phi_final.dat as an Nx x Ny grid of values)
+    // Run:   ./rd_lbm   (writes u_final.dat as an Nx x Ny grid of values)
 
-
+    const int    Nx    = static_cast<int>(width/dx);     // grid points in x
+    const int    Ny    = static_cast<int>(height/dx);;     // grid points in y
     const int Q = 5;
 
     // ---- Grid and physics parameters -------------------------------------
@@ -69,35 +73,38 @@ void LBMSolver::Solve(int Nx, int Ny, int steps, double D, double k,
     // Relaxation time from the diffusion coefficient:  D = cs^2 (tau - 1/2),
     // with cs^2 = 1/3 for D2Q5.
     const double cs2   = 1.0 / 3.0;
-    const double tau   = D / cs2 + 0.5;
-    const double omega = 1.0 / tau;          // BGK collision frequency
-
-    std::cout << "tau = " << tau << ", omega = " << omega << "\n";
+    const double D_lat = cs2 * (tau_target - 0.5);     // dimensionless lattice diffusivity
+    //const double tau   = D / cs2 + 0.5;
+    const double omega = 1.0 / tau_target;          // BGK collision frequency
+    double dt = D_lat * dx* dx / D;          // [ms]
+    std::cout << "tau = " << tau_target << ", dt = " << dt << "\n";
 
     // ---- Allocate distribution functions ---------------------------------
     auto idx = [Nx](int x, int y) { return x + Nx * y; };
 
-    std::vector<double> f (Nx * Ny * Q);
+    std::vector<double> f (Nx * Ny * Q); //local populations
     std::vector<double> ftmp(Nx * Ny * Q);
-    std::vector<double> phi = phi0;
+    std::vector<double> u = u0; // macroscopic solution
 
     for (int n = 0; n < Nx * Ny; ++n)
         for (int i = 0; i < Q; ++i)
-            f[n * Q + i] = w[i] * phi[n];     // start at equilibrium
+            f[n * Q + i] = w[i] * u[n];     // start at equilibrium
 
     // ---- Main LBM loop ----------------------------------------------------
     for (int t = 0; t < steps; ++t) {
 
-        // (1) Compute macroscopic concentration phi = sum_i f_i
+        // (1) Compute macroscopic concentration u = sum_i f_i
         for (int n = 0; n < Nx * Ny; ++n) {
             double s = 0.0;
-            for (int i = 0; i < Q; ++i) s += f[n * Q + i];
-            phi[n] = s;
+            for (int i = 0; i < Q; ++i) {
+                 s += f[n * Q + i];
+            }
+            u[n] = s;
         }
 
         // (2) Collision (BGK) with reaction source term
         for (int n = 0; n < Nx * Ny; ++n) {
-            double p = phi[n];
+            double p = u[n];
             double R = k * p * (1.0 - p);        // reaction term
             for (int i = 0; i < Q; ++i) {
                 double feq = w[i] * p;           // D2Q5 scalar equilibrium
@@ -108,21 +115,24 @@ void LBMSolver::Solve(int Nx, int Ny, int steps, double D, double k,
 
         // (3) Streaming into ftmp, with no-flux (bounce-back) at walls
         for (int y = 0; y < Ny; ++y)
-        for (int x = 0; x < Nx; ++x)
-        for (int i = 0; i < Q; ++i) {
-            int xn = x + ex[i];
-            int yn = y + ey[i];
+        {
+            for (int x = 0; x < Nx; ++x) 
+            {
+                for (int i = 0; i < Q; ++i) {
+                    int xn = x + ex[i];
+                    int yn = y + ey[i];
 
-            if (xn < 0 || xn >= Nx || yn < 0 || yn >= Ny) {
-                // Neumann / no-flux: bounce the population straight back.
-                // Opposite direction of i:  0->0,1->3,2->4,3->1,4->2
-                static const int opp[Q] = {0, 3, 4, 1, 2};
-                ftmp[idx(x, y) * Q + opp[i]] = f[idx(x, y) * Q + i];
-            } else {
-                ftmp[idx(xn, yn) * Q + i] = f[idx(x, y) * Q + i];
+                    if (xn < 0 || xn >= Nx || yn < 0 || yn >= Ny) {
+                        // Neumann / no-flux: bounce the population straight back.
+                        // Opposite direction of i:  0->0,1->3,2->4,3->1,4->2
+                        static const int opp[Q] = {0, 3, 4, 1, 2};
+                        ftmp[idx(x, y) * Q + opp[i]] = f[idx(x, y) * Q + i];
+                    } else {
+                        ftmp[idx(xn, yn) * Q + i] = f[idx(x, y) * Q + i];
+                    }
+                }
             }
         }
-
         f.swap(ftmp);
     }
 
@@ -130,18 +140,18 @@ void LBMSolver::Solve(int Nx, int Ny, int steps, double D, double k,
     for (int n = 0; n < Nx * Ny; ++n) {
         double s = 0.0;
         for (int i = 0; i < Q; ++i) s += f[n * Q + i];
-        phi[n] = s;
+        u[n] = s;
     }
-    mSolution = phi;
+    mSolution = u;
     
-    std::ofstream out("phi_final.dat");
+    std::ofstream out("u_final.dat");
     for (int y = 0; y < Ny; ++y) {
         for (int x = 0; x < Nx; ++x)
-            out << phi[idx(x, y)] << (x + 1 < Nx ? ' ' : '\n');
+            out << u[idx(x, y)] << (x + 1 < Nx ? ' ' : '\n');
     }
     out.close();
 
-    std::cout << "Done. Wrote phi_final.dat (" << Nx << " x " << Ny << ")\n";
+    std::cout << "Done. Wrote u_final.dat (" << Nx << " x " << Ny << ")\n";
 }
 
 std::vector<double> LBMSolver::GetSolution()

@@ -78,10 +78,15 @@ public:
 
     void TestLBMSolverClass()
     {
-        const int    Nx    = 200;     // grid points in x
-        const int    Ny    = 100;     // grid points in y
+        double width = 10;
+        double height = 5;
+        double dx = 1.0;
+
+        const int    Nx    = static_cast<int>(width/dx);     // grid points in x
+        const int    Ny    = static_cast<int>(height/dx);;     // grid points in y
         const int    steps = 500;
-        const double D     = 1.0/6.0; // -> tau = 1 (nicely behaved)
+        const double D     = 1.0/6.0; //nice dt=1 in the end and D = D_lat to make it match the exact solkution
+        const double tau_target = 1.0; //well behaved solution
         const double k     = 1.0e-3;  // slow reaction -> small wave speed
         const double A     = 1.0;     // places the front at x = x0 initially
         const double x0    = Nx / 2.0;
@@ -97,7 +102,7 @@ public:
             phi0[idx(x, y)] = fisher_kpp_exact(x - x0, 0.0, D, k, A);
 
         LBMSolver solver;
-        solver.Solve(Nx, Ny, steps, D, k, phi0);
+        solver.Solve(width, height, dx, steps, D, k, phi0,tau_target);
 
         std::vector<double> lbm_sol = solver.GetSolution();
         TS_ASSERT_EQUALS(lbm_sol.size(), Nx*Ny);

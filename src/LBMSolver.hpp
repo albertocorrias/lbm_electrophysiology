@@ -45,8 +45,8 @@ private:
 public:
     LBMSolver();
 
-    void Solve(int Nx, int Ny, int steps, double D, double k,
-                            const std::vector<double>& phi0);
+    void Solve(double width, double height, double dx, int steps, double D, double k,
+                            const std::vector<double>& phi0,double tau_target = 0.9);
 
     std::vector<double> GetSolution();
 };
