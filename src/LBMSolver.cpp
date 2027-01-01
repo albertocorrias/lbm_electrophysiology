@@ -37,47 +37,46 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <vector>
 #include <cmath>
 #include "LBMSolver.hpp"
+#include "TimeStepper.hpp"
 #include "Exception.hpp"
 
-LBMSolver::LBMSolver()
+LBMSolver::LBMSolver(AbstractReactionTerm* pReactionTerm)
+    : mpReactionTerm(pReactionTerm)
 {
+    if (pReactionTerm == nullptr)
+    {
+        EXCEPTION("Please pass a valid pointer to a reaction term class to the LBM solver");
+    }
 }
 
 /**
  * D is in cm^2/sec. The one used in lattice units is determined by the choice of tau_target
- * 
  */
-void LBMSolver::Solve(double width, double height, double dx, int steps, double D, double k,
+void LBMSolver::Solve(double width, double height, double dx, double end_time, double D,
                             const std::vector<double>& u0, double tau_target)
 {
     // reaction_diffusion_lbm.cpp
     // Simple D2Q5 Lattice Boltzmann solver for a reaction-diffusion PDE
-    //   d(u)/dt = D * laplacian(u) + k * u * (1 - u)   (Fisher-KPP)
-    // with no-flux (Neumann) boundary conditions.
-    //
-    // Build: g++ -O3 -o rd_lbm reaction_diffusion_lbm.cpp
-    // Run:   ./rd_lbm   (writes u_final.dat as an Nx x Ny grid of values)
+    //   d(u)/dt = D * laplacian(u) + R(u)
 
     const int    Nx    = static_cast<int>(width/dx);     // grid points in x
-    const int    Ny    = static_cast<int>(height/dx);;     // grid points in y
+    const int    Ny    = static_cast<int>(height/dx);     // grid points in y
     const int Q = 5;
-
-    // ---- Grid and physics parameters -------------------------------------
-
 
     // D2Q5 weights and velocity set: 0:rest 1:E 2:N 3:W 4:S
     const double w[Q]  = {2.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0};
     const int    ex[Q] = { 0, 1, 0, -1,  0};
     const int    ey[Q] = { 0, 0, 1,  0, -1};
+    const double cs2   = 1.0 / 3.0; //cs^2 = 1/3 for D2Q5.
 
-    // Relaxation time from the diffusion coefficient:  D = cs^2 (tau - 1/2),
-    // with cs^2 = 1/3 for D2Q5.
-    const double cs2   = 1.0 / 3.0;
-    const double D_lat = cs2 * (tau_target - 0.5);     // dimensionless lattice diffusivity
-    //const double tau   = D / cs2 + 0.5;
-    const double omega = 1.0 / tau_target;          // BGK collision frequency
-    double dt = D_lat * dx* dx / D;          // [ms]
-    std::cout << "tau = " << tau_target << ", dt = " << dt << "\n";
+    //Obtain the D in lattice units based on the tau target
+    const double D_lat = cs2 * (tau_target - 0.5);  // dimensionless lattice diffusivity
+    const double dt = D_lat * dx* dx / D; // [ms]. Once tau is fixed, the D in physical unit will determine the time step
+    
+    //We calculate the actual end time based on user input and the necessity of having dt as above
+    int simulation_steps = std::ceil((end_time/dt) - DBL_EPSILON);
+    double adjusted_end_time = dt*simulation_steps;
+    TimeStepper stepper(0, adjusted_end_time,dt,true);//forcing constant time step.
 
     // ---- Allocate distribution functions ---------------------------------
     auto idx = [Nx](int x, int y) { return x + Nx * y; };
@@ -90,8 +89,10 @@ void LBMSolver::Solve(double width, double height, double dx, int steps, double 
         for (int i = 0; i < Q; ++i)
             f[n * Q + i] = w[i] * u[n];     // start at equilibrium
 
-    // ---- Main LBM loop ----------------------------------------------------
-    for (int t = 0; t < steps; ++t) {
+    // ---- Main LBM loop ----------------
+    while ( !stepper.IsTimeAtEnd() )
+    {
+        double t = stepper.GetTime();
 
         // (1) Compute macroscopic concentration u = sum_i f_i
         for (int n = 0; n < Nx * Ny; ++n) {
@@ -105,11 +106,11 @@ void LBMSolver::Solve(double width, double height, double dx, int steps, double 
         // (2) Collision (BGK) with reaction source term
         for (int n = 0; n < Nx * Ny; ++n) {
             double p = u[n];
-            double R = k * p * (1.0 - p);        // reaction term
+            double R = mpReactionTerm->Evaluate(t*dt,p)*dt;        // reaction term
             for (int i = 0; i < Q; ++i) {
                 double feq = w[i] * p;           // D2Q5 scalar equilibrium
                 double src = w[i] * R;           // weighted source
-                f[n * Q + i] += -omega * (f[n * Q + i] - feq) + src;
+                f[n * Q + i] += -  (f[n * Q + i] - feq)/tau_target + src;
             }
         }
 
@@ -134,6 +135,8 @@ void LBMSolver::Solve(double width, double height, double dx, int steps, double 
             }
         }
         f.swap(ftmp);
+
+        stepper.AdvanceOneTimeStep();
     }
 
     // ---- Recompute final concentration and write output ------------------

@@ -37,15 +37,18 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define LBMSOLVER_HPP_
 
 #include <string>
+#include "AbstractReactionTerm.hpp"
 
 class LBMSolver
 {
 private:
     std::vector<double> mSolution;
-public:
-    LBMSolver();
 
-    void Solve(double width, double height, double dx, int steps, double D, double k,
+    AbstractReactionTerm* mpReactionTerm;
+public:
+    LBMSolver(AbstractReactionTerm* pReactionTerm);
+
+    void Solve(double width, double height, double dx, double simulation_time, double D,
                             const std::vector<double>& phi0,double tau_target = 0.9);
 
     std::vector<double> GetSolution();
