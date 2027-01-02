@@ -83,8 +83,8 @@ void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
     // Simple D2Q5 Lattice Boltzmann solver for a reaction-diffusion PDE
     //   d(u)/dt = D * laplacian(u) + R(u)
 
-    const unsigned    Nx    = static_cast<unsigned>(mLx/mSpaceStep);     // grid points in x
-    const unsigned    Ny    = static_cast<unsigned>(mLy/mSpaceStep);     // grid points in y
+    const unsigned    Nx    = std::ceil((mLx/mSpaceStep) - DBL_EPSILON) + 1; //static_cast<unsigned>(mLx/mSpaceStep);     // grid points in x
+    const unsigned    Ny    = std::ceil((mLy/mSpaceStep) - DBL_EPSILON) + 1;     // grid points in y
 
     // D2Q5 weights and velocity set: 0:rest 1:E 2:N 3:W 4:S
     const double w[Q_DIM]  = {2.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0};
@@ -108,9 +108,16 @@ void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
     std::vector<double> ftmp(Nx * Ny * Q_DIM);
     std::vector<double> u = u0; // macroscopic solution
 
-    for (unsigned n = 0; n < Nx * Ny; ++n)
-        for (unsigned i = 0; i < Q_DIM; ++i)
-            f[n * Q_DIM + i] = w[i] * u[n];     // start at equilibrium
+
+    for (auto node_iter = mpMesh->GetNodeIteratorBegin();
+            node_iter != mpMesh->GetNodeIteratorEnd();
+            ++node_iter)
+    {
+        unsigned node_index = node_iter->GetIndex();
+        for (unsigned i = 0; i < Q_DIM; ++i) {
+            f[node_index * Q_DIM + i] = w[i] * u[node_index];     // start at equilibrium
+        }
+    }
 
     // ---- Main LBM loop ----------------
     while ( !stepper.IsTimeAtEnd() )
@@ -168,7 +175,7 @@ void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
         for (unsigned i = 0u; i < Q_DIM; ++i) s += f[n * Q_DIM + i];
         u[n] = s;
     }
-    mSolution = u;
+    mSol = u;
     
     std::ofstream out("u_final.dat");
     for (unsigned y = 0u; y < Ny; ++y) {
@@ -183,7 +190,7 @@ void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
 template<unsigned SPACE_DIM, unsigned Q_DIM>
 std::vector<double> LBMSolver<SPACE_DIM,Q_DIM>::GetSolution()
 {
-  return mSolution;
+  return mSol;
 }
 
 // Explicit instantiation

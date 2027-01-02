@@ -111,8 +111,8 @@ public:
         ChasteCuboid<2> geom(lower_corner, upper_corner);
         double simulation_time = 500; 
 
-        const int    Nx    = static_cast<int>(width/dx);     // grid points in x
-        const int    Ny    = static_cast<int>(height/dx);     // grid points in y
+        const int    Nx    = static_cast<int>(width/dx) + 1;     // grid points in x
+        const int    Ny    = static_cast<int>(height/dx) + 1;     // grid points in y
         
         const double D     = 1.0/6.0; //nice dt=1 in the end and D = D_lat to make it match the exact solution
         const double tau_target = 1.0; //well behaved solution
@@ -174,8 +174,8 @@ public:
         ChastePoint<2> upper_corner(width,height);
         ChasteCuboid<2> geom(lower_corner, upper_corner);
         
-        const int    Nx    = static_cast<int>(width/dx);     // grid points in x
-        const int    Ny    = static_cast<int>(height/dx);     // grid points in y
+        const int    Nx    = static_cast<int>(width/dx) + 1;     // grid points in x
+        const int    Ny    = static_cast<int>(height/dx) + 1;     // grid points in y
         
         const double D     = 1.0/6.0; //
         const double tau_target = 1.0; //well behaved solution

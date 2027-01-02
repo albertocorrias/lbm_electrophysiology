@@ -45,11 +45,11 @@ template<unsigned SPACE_DIM, unsigned Q_DIM>
 class LBMSolver
 {
 private:
-    std::vector<double> mSolution;
+    std::vector<double> mSol;
 
     AbstractReactionTerm* mpReactionTerm;
 
-    DistributedTetrahedralMesh<2,2>* mpMesh;
+    DistributedTetrahedralMesh<SPACE_DIM,SPACE_DIM>* mpMesh;
 
     double mSpaceStep;
     /** Length in the x direction (width) */
