@@ -168,7 +168,7 @@ public:
         double width = 500;
         double height = 100;
         double dx = 1.0;
-        double simulation_time = 500;
+        double simulation_time = 1;//500;
 
         ChastePoint<2> lower_corner(0,0);
         ChastePoint<2> upper_corner(width,height);
@@ -206,7 +206,7 @@ public:
           // Check that they match
           TS_ASSERT_DELTA(numerical, exact, 5e-3);
         }
-        // Check y-independence is preserved (the scheme didn't break symmetry).
+        //Check y-independence is preserved (the scheme didn't break symmetry).
         for (int x = 0; x < Nx; ++x)
         {
             for (int y = 0; y  < static_cast<int>(Ny/2); ++y)

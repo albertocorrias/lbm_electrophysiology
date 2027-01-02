@@ -101,9 +101,9 @@ void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
     double adjusted_end_time = dt*simulation_steps;
     TimeStepper stepper(0, adjusted_end_time,dt,true);//forcing constant time step.
 
-    // ---- Allocate distribution functions ---------------------------------
+    
     auto idx = [Nx](int x, int y) { return x + Nx * y; };
-
+    // ---- Allocate distribution functions ---------------------------------
     std::vector<double> f (Nx * Ny * Q_DIM); //local populations
     std::vector<double> ftmp(Nx * Ny * Q_DIM);
     std::vector<double> u = u0; // macroscopic solution
@@ -125,42 +125,54 @@ void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
         double t = stepper.GetTime();
 
         // (1) Compute macroscopic concentration u = sum_i f_i
-        for (unsigned n = 0u; n < Nx * Ny; ++n) {
+        for (auto node_iter = mpMesh->GetNodeIteratorBegin();
+                node_iter != mpMesh->GetNodeIteratorEnd();
+                ++node_iter)
+        {
+            unsigned node_index = node_iter->GetIndex();
             double s = 0.0;
             for (unsigned i = 0u; i < Q_DIM; ++i) {
-                 s += f[n * Q_DIM + i];
+                 s += f[node_index * Q_DIM + i];
             }
-            u[n] = s;
+            u[node_index] = s;
         }
 
         // (2) Collision (BGK) with reaction source term
-        for (unsigned n = 0u; n < Nx * Ny; ++n) {
-            double p = u[n];
+        for (auto node_iter = mpMesh->GetNodeIteratorBegin();
+                node_iter != mpMesh->GetNodeIteratorEnd();
+                ++node_iter)
+        {
+            unsigned node_index = node_iter->GetIndex();
+            double p = u[node_index];
             double R = mpReactionTerm->Evaluate(t*dt,p)*dt;        // reaction term
             for (unsigned i = 0u; i < Q_DIM; ++i) {
                 double feq = w[i] * p;           // D2Q5 scalar equilibrium
                 double src = w[i] * R;           // weighted source
-                f[n * Q_DIM + i] += -  (f[n * Q_DIM + i] - feq)/tau_target + src;
+                f[node_index * Q_DIM + i] += -  (f[node_index * Q_DIM + i] - feq)/tau_target + src;
             }
         }
 
         // (3) Streaming into ftmp, with no-flux (bounce-back) at walls
-        for (unsigned y = 0u; y < Ny; ++y)
+        for (auto node_iter = mpMesh->GetNodeIteratorBegin();
+            node_iter != mpMesh->GetNodeIteratorEnd();
+            ++node_iter)
         {
-            for (unsigned x = 0u; x < Nx; ++x) 
-            {
-                for (unsigned i = 0u; i < Q_DIM; ++i) {
-                    int xn = x + ex[i];
-                    int yn = y + ey[i];
+            unsigned node_index = node_iter->GetIndex();
+            auto d = std::div((int)node_index, (int)Nx);
+            int x = d.rem;   // node_index % Nx
+            int y = d.quot;  // node_index / Nx  
 
-                    if (xn < 0 || xn >= (int) Nx || yn < 0 || yn >= (int) Ny) {
-                        // Neumann / no-flux: bounce the population straight back.
-                        // Opposite direction of i:  0->0,1->3,2->4,3->1,4->2
-                        static const int opp[Q_DIM] = {0, 3, 4, 1, 2};
-                        ftmp[idx(x, y) * Q_DIM + opp[i]] = f[idx(x, y) * Q_DIM + i];
-                    } else {
-                        ftmp[idx(xn, yn) * Q_DIM + i] = f[idx(x, y) * Q_DIM + i];
-                    }
+            for (unsigned i = 0u; i < Q_DIM; ++i) {
+                int xn = x + ex[i];
+                int yn = y + ey[i];
+
+                if (xn < 0 || xn >= (int) Nx || yn < 0 || yn >= (int) Ny) {
+                    // Neumann / no-flux: bounce the population straight back.
+                    // Opposite direction of i:  0->0,1->3,2->4,3->1,4->2
+                    static const int opp[Q_DIM] = {0, 3, 4, 1, 2};
+                    ftmp[node_index* Q_DIM + opp[i]] = f[node_index* Q_DIM + i];
+                } else {
+                    ftmp[idx(xn, yn) * Q_DIM + i] = f[node_index * Q_DIM + i];
                 }
             }
         }
