@@ -39,39 +39,62 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "LBMSolver.hpp"
 #include "TimeStepper.hpp"
 #include "Exception.hpp"
+#include "DistributedTetrahedralMeshPartitionType.hpp"
 
-LBMSolver::LBMSolver(AbstractReactionTerm* pReactionTerm)
-    : mpReactionTerm(pReactionTerm)
+template<unsigned SPACE_DIM, unsigned Q_DIM>
+LBMSolver<SPACE_DIM,Q_DIM>::LBMSolver(AbstractReactionTerm* pReactionTerm, 
+        ChasteCuboid<SPACE_DIM> geometry, double SpaceStep)
+    : mpReactionTerm(pReactionTerm),
+      mpMesh(new DistributedTetrahedralMesh<2,2>(DistributedTetrahedralMeshPartitionType::DUMB)),
+      mSpaceStep(SpaceStep),
+      mLx(0),
+      mLy(0),
+      mLz(0)
 {
     if (pReactionTerm == nullptr)
     {
         EXCEPTION("Please pass a valid pointer to a reaction term class to the LBM solver");
     }
+    mLx = geometry.GetWidth(0u);
+    if (SPACE_DIM > 1)
+    {
+        mLy = geometry.GetWidth(1u);
+    }
+    if (SPACE_DIM > 2)
+    {
+        mLz = geometry.GetWidth(2u);
+    }
+    mpMesh->ConstructRegularSlabMesh(mSpaceStep,mLx,mLy, mLz);
 }
 
+template<unsigned SPACE_DIM, unsigned Q_DIM>
+LBMSolver<SPACE_DIM,Q_DIM>::~LBMSolver()
+{
+    delete mpMesh;
+}
 /**
  * D is in cm^2/sec. The one used in lattice units is determined by the choice of tau_target
  */
-void LBMSolver::Solve(double width, double height, double dx, double end_time, double D,
+template<unsigned SPACE_DIM, unsigned Q_DIM>
+void LBMSolver<SPACE_DIM,Q_DIM>::Solve(double end_time, double D,
                             const std::vector<double>& u0, double tau_target)
 {
     // reaction_diffusion_lbm.cpp
     // Simple D2Q5 Lattice Boltzmann solver for a reaction-diffusion PDE
     //   d(u)/dt = D * laplacian(u) + R(u)
 
-    const int    Nx    = static_cast<int>(width/dx);     // grid points in x
-    const int    Ny    = static_cast<int>(height/dx);     // grid points in y
-    const int Q = 5;
+    const unsigned    Nx    = static_cast<unsigned>(mLx/mSpaceStep);     // grid points in x
+    const unsigned    Ny    = static_cast<unsigned>(mLy/mSpaceStep);     // grid points in y
 
     // D2Q5 weights and velocity set: 0:rest 1:E 2:N 3:W 4:S
-    const double w[Q]  = {2.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0};
-    const int    ex[Q] = { 0, 1, 0, -1,  0};
-    const int    ey[Q] = { 0, 0, 1,  0, -1};
+    const double w[Q_DIM]  = {2.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0, 1.0/6.0};
+    const int   ex[Q_DIM] = { 0, 1, 0, -1,  0};
+    const int   ey[Q_DIM] = { 0, 0, 1,  0, -1};
     const double cs2   = 1.0 / 3.0; //cs^2 = 1/3 for D2Q5.
 
     //Obtain the D in lattice units based on the tau target
     const double D_lat = cs2 * (tau_target - 0.5);  // dimensionless lattice diffusivity
-    const double dt = D_lat * dx* dx / D; // [ms]. Once tau is fixed, the D in physical unit will determine the time step
+    const double dt = D_lat * mSpaceStep * mSpaceStep / D; // [ms]. Once tau is fixed, the D in physical unit will determine the time step
     
     //We calculate the actual end time based on user input and the necessity of having dt as above
     int simulation_steps = std::ceil((end_time/dt) - DBL_EPSILON);
@@ -81,13 +104,13 @@ void LBMSolver::Solve(double width, double height, double dx, double end_time, d
     // ---- Allocate distribution functions ---------------------------------
     auto idx = [Nx](int x, int y) { return x + Nx * y; };
 
-    std::vector<double> f (Nx * Ny * Q); //local populations
-    std::vector<double> ftmp(Nx * Ny * Q);
+    std::vector<double> f (Nx * Ny * Q_DIM); //local populations
+    std::vector<double> ftmp(Nx * Ny * Q_DIM);
     std::vector<double> u = u0; // macroscopic solution
 
-    for (int n = 0; n < Nx * Ny; ++n)
-        for (int i = 0; i < Q; ++i)
-            f[n * Q + i] = w[i] * u[n];     // start at equilibrium
+    for (unsigned n = 0; n < Nx * Ny; ++n)
+        for (unsigned i = 0; i < Q_DIM; ++i)
+            f[n * Q_DIM + i] = w[i] * u[n];     // start at equilibrium
 
     // ---- Main LBM loop ----------------
     while ( !stepper.IsTimeAtEnd() )
@@ -95,41 +118,41 @@ void LBMSolver::Solve(double width, double height, double dx, double end_time, d
         double t = stepper.GetTime();
 
         // (1) Compute macroscopic concentration u = sum_i f_i
-        for (int n = 0; n < Nx * Ny; ++n) {
+        for (unsigned n = 0u; n < Nx * Ny; ++n) {
             double s = 0.0;
-            for (int i = 0; i < Q; ++i) {
-                 s += f[n * Q + i];
+            for (unsigned i = 0u; i < Q_DIM; ++i) {
+                 s += f[n * Q_DIM + i];
             }
             u[n] = s;
         }
 
         // (2) Collision (BGK) with reaction source term
-        for (int n = 0; n < Nx * Ny; ++n) {
+        for (unsigned n = 0u; n < Nx * Ny; ++n) {
             double p = u[n];
             double R = mpReactionTerm->Evaluate(t*dt,p)*dt;        // reaction term
-            for (int i = 0; i < Q; ++i) {
+            for (unsigned i = 0u; i < Q_DIM; ++i) {
                 double feq = w[i] * p;           // D2Q5 scalar equilibrium
                 double src = w[i] * R;           // weighted source
-                f[n * Q + i] += -  (f[n * Q + i] - feq)/tau_target + src;
+                f[n * Q_DIM + i] += -  (f[n * Q_DIM + i] - feq)/tau_target + src;
             }
         }
 
         // (3) Streaming into ftmp, with no-flux (bounce-back) at walls
-        for (int y = 0; y < Ny; ++y)
+        for (unsigned y = 0u; y < Ny; ++y)
         {
-            for (int x = 0; x < Nx; ++x) 
+            for (unsigned x = 0u; x < Nx; ++x) 
             {
-                for (int i = 0; i < Q; ++i) {
+                for (unsigned i = 0u; i < Q_DIM; ++i) {
                     int xn = x + ex[i];
                     int yn = y + ey[i];
 
-                    if (xn < 0 || xn >= Nx || yn < 0 || yn >= Ny) {
+                    if (xn < 0 || xn >= (int) Nx || yn < 0 || yn >= (int) Ny) {
                         // Neumann / no-flux: bounce the population straight back.
                         // Opposite direction of i:  0->0,1->3,2->4,3->1,4->2
-                        static const int opp[Q] = {0, 3, 4, 1, 2};
-                        ftmp[idx(x, y) * Q + opp[i]] = f[idx(x, y) * Q + i];
+                        static const int opp[Q_DIM] = {0, 3, 4, 1, 2};
+                        ftmp[idx(x, y) * Q_DIM + opp[i]] = f[idx(x, y) * Q_DIM + i];
                     } else {
-                        ftmp[idx(xn, yn) * Q + i] = f[idx(x, y) * Q + i];
+                        ftmp[idx(xn, yn) * Q_DIM + i] = f[idx(x, y) * Q_DIM + i];
                     }
                 }
             }
@@ -140,16 +163,16 @@ void LBMSolver::Solve(double width, double height, double dx, double end_time, d
     }
 
     // ---- Recompute final concentration and write output ------------------
-    for (int n = 0; n < Nx * Ny; ++n) {
+    for (unsigned n = 0u; n < Nx * Ny; ++n) {
         double s = 0.0;
-        for (int i = 0; i < Q; ++i) s += f[n * Q + i];
+        for (unsigned i = 0u; i < Q_DIM; ++i) s += f[n * Q_DIM + i];
         u[n] = s;
     }
     mSolution = u;
     
     std::ofstream out("u_final.dat");
-    for (int y = 0; y < Ny; ++y) {
-        for (int x = 0; x < Nx; ++x)
+    for (unsigned y = 0u; y < Ny; ++y) {
+        for (unsigned x = 0u; x < Nx; ++x)
             out << u[idx(x, y)] << (x + 1 < Nx ? ' ' : '\n');
     }
     out.close();
@@ -157,7 +180,11 @@ void LBMSolver::Solve(double width, double height, double dx, double end_time, d
     std::cout << "Done. Wrote u_final.dat (" << Nx << " x " << Ny << ")\n";
 }
 
-std::vector<double> LBMSolver::GetSolution()
+template<unsigned SPACE_DIM, unsigned Q_DIM>
+std::vector<double> LBMSolver<SPACE_DIM,Q_DIM>::GetSolution()
 {
   return mSolution;
 }
+
+// Explicit instantiation
+template class LBMSolver<2,5>; //D2Q5 allowed

@@ -42,6 +42,7 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  * and closing it at the end.  (If you never run code in parallel then it is safe to replace PetscSetupAndFinalize.hpp with FakePetscSetup.hpp)
  */
 #include "PetscSetupAndFinalize.hpp"
+#include "ChastePoint.hpp"
 #include "LBMSolver.hpp"
 #include "AbstractReactionTerm.hpp"
 
@@ -104,6 +105,10 @@ public:
         double width = 500;
         double height = 100;
         double dx = 1.0;
+
+        ChastePoint<2> lower_corner(0,0);
+        ChastePoint<2> upper_corner(width,height);
+        ChasteCuboid<2> geom(lower_corner, upper_corner);
         double simulation_time = 500; 
 
         const int    Nx    = static_cast<int>(width/dx);     // grid points in x
@@ -127,8 +132,8 @@ public:
             }
         }      
         FisherKPPReaction* p_fisher_kpp = new FisherKPPReaction(k);
-        LBMSolver solver(p_fisher_kpp);
-        solver.Solve(width, height, dx, simulation_time, D, phi0,tau_target);
+        LBMSolver<2,5> solver(p_fisher_kpp, geom, dx);
+        solver.Solve(simulation_time, D, phi0,tau_target);
 
         std::vector<double> lbm_sol = solver.GetSolution();
         TS_ASSERT_EQUALS(lbm_sol.size(), Nx*Ny);
@@ -163,8 +168,12 @@ public:
         double width = 500;
         double height = 100;
         double dx = 1.0;
-        double simulation_time = 500; 
+        double simulation_time = 500;
 
+        ChastePoint<2> lower_corner(0,0);
+        ChastePoint<2> upper_corner(width,height);
+        ChasteCuboid<2> geom(lower_corner, upper_corner);
+        
         const int    Nx    = static_cast<int>(width/dx);     // grid points in x
         const int    Ny    = static_cast<int>(height/dx);     // grid points in y
         
@@ -184,8 +193,8 @@ public:
             }
         }
         LinearReaction* p_linear = new LinearReaction(k);
-        LBMSolver solver(p_linear);
-        solver.Solve(width, height, dx, simulation_time, D, phi0,tau_target);
+        LBMSolver<2,5> solver(p_linear, geom, dx);
+        solver.Solve(simulation_time, D, phi0,tau_target);
 
         std::vector<double> lbm_sol = solver.GetSolution();
         TS_ASSERT_EQUALS(lbm_sol.size(), Nx*Ny);

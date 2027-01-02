@@ -38,17 +38,31 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <string>
 #include "AbstractReactionTerm.hpp"
+#include "ChasteCuboid.hpp"
+#include "DistributedTetrahedralMesh.hpp"
 
+template<unsigned SPACE_DIM, unsigned Q_DIM>
 class LBMSolver
 {
 private:
     std::vector<double> mSolution;
 
     AbstractReactionTerm* mpReactionTerm;
-public:
-    LBMSolver(AbstractReactionTerm* pReactionTerm);
 
-    void Solve(double width, double height, double dx, double simulation_time, double D,
+    DistributedTetrahedralMesh<2,2>* mpMesh;
+
+    double mSpaceStep;
+    /** Length in the x direction (width) */
+    double mLx;
+    /** Length in the y direction (height) */
+    double mLy;
+    /** Length in the z direction (depth) */
+    double mLz;
+
+public:
+    LBMSolver(AbstractReactionTerm* pReactionTerm, ChasteCuboid<SPACE_DIM> geometry, double SpaceStep = 1.0);
+    ~LBMSolver();
+    void Solve(double simulation_time, double D,
                             const std::vector<double>& phi0,double tau_target = 0.9);
 
     std::vector<double> GetSolution();
